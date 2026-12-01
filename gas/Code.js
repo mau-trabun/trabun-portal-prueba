@@ -736,7 +736,9 @@ function rutNorm_(v) {
 function rutParecido_(a, b) {
   if (!a || !b) return false;
   if (a === b) return true;
-  if (a.length === b.length) return a.length >= 8 && a.slice(0, -1) === b.slice(0, -1);
+  // same length: one character different anywhere (check digit, or one digit typed wrong: Mau 01-12-2026, 3 people
+  // answered with one digit changed and stayed pending); a RUT match also needs compatible first names (faltanEdi_)
+  if (a.length === b.length) { let dif = 0; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) dif++; return a.length >= 8 && dif <= 1; }
   const [c, l] = a.length < b.length ? [a, b] : [b, a];
   if (l.length - c.length !== 1 || c.length < 8) return false;
   for (let i = 0; i < l.length; i++) if (l.slice(0, i) + l.slice(i + 1) === c) return true;
@@ -800,12 +802,13 @@ function faltanEdi_(rbd, p, d, resps) {
   const porCorreo = (per, x) => !!(x.correo && per.correos.indexOf(x.correo) >= 0);
   const porRut = (per, x) => !!(x.rut && per.ruts.some(r => rutParecido_(r, x.rut)) && !otroNombre(x, per));
   const porDato = (lista, x) => lista.find(per => porCorreo(per, x)) || lista.find(per => porRut(per, x));
-  // Name match: a given name and a surname in common; never against a person whose RUT says otherwise; only if unique
+  // Name match: a given name and a surname in common, only if unique; never when the RUT given belongs to someone else
+  // on the list (a RUT that matches nobody is just a typo: Mau 01-12-2026)
   const porNombre = (lista, x) => {
     const dados = palabrasNombre_(x.nombres), apell = palabrasNombre_(x.apellidos);
     if (!dados.length || !apell.length) return null;
     const c = lista.filter(per => comparten_(dados, per.dados) && comparten_(apell, per.apell)
-      && !(x.rut && per.ruts.length && !per.ruts.some(r => rutParecido_(r, x.rut))));
+      && !(x.rut && !per.ruts.some(r => rutParecido_(r, x.rut)) && lista.some(o => o !== per && o.ruts.some(r => rutParecido_(r, x.rut)))));
     return c.length === 1 ? c[0] : null;
   };
   // SF contacts first (repeated rows of one person become one), then the SDC teachers (joined to their contact if any)

@@ -233,7 +233,7 @@ check('EFA: "the same we sent you" only if every recipient got the Test email (a
     const env = enviados.find(e => /dora/.test(e.to));
     delete sheets['Correos Faltan']; sheets['Correos Faltan'] = sheets['Correos Faltan 17-11']; delete sheets['Correos Faltan 17-11'];
     return ok && env && env.body.includes('Le escribo nuevamente'); })());
-  check('faltan: a response goes by email first, by RUT only with a compatible first name (surname in the name field and "Juana"/"Juanita" allowed)', (() => {
+  check('faltan: a response goes by email first, by RUT only with a compatible first name (surname in the name field and "Juana"/"Juanita" allowed); a RUT nobody has does not block the name', (() => {
     const n = sheets['Respuestas EFA'].length;
     const r = (nom, ape, correo, run) => sheets['Respuestas EFA'].push(['EFA_EDI', '2026-11-06T10:00:00', nom, ape, correo, FARO, 'Soy Docente e implemento el Programa', '5° básico: A'].concat(sheets['Respuestas EFA'][0].length > 8 ? [run] : []));
     const conRun = sheets['Respuestas EFA'][0].length > 8;
@@ -245,11 +245,14 @@ check('EFA: "the same we sent you" only if every recipient got the Test email (a
     r('MONTT', 'Montt', 'otra@ejemplo.invalid', '33.333.333-3');           // Inés typed her surname as name
     const ines = !Object.keys(ctx.personasFaltan_(ctx.cargarDatos_(), ctx.reloj_())).some(k => /ines montt/.test(k));
     sheets['Respuestas EFA'].length = n;
+    r('Inés', 'Montt', 'otra@ejemplo.invalid', '77.777.777-7');            // a RUT nobody has (typo): name decides
+    const typo = !Object.keys(ctx.personasFaltan_(ctx.cargarDatos_(), ctx.reloj_())).some(k => /ines montt/.test(k));
+    sheets['Respuestas EFA'].length = n;
     r('Teresa', 'Lider', 'otra@ejemplo.invalid', '44.444.444-4');          // Otro's RUT, another first name: not Otro
     const ana = Object.keys(ctx.personasFaltan_(ctx.cargarDatos_(), ctx.reloj_())).some(k => /otro lider/.test(k));
     sheets['Respuestas EFA'].length = n;
     if (!conRun) sheets['Respuestas EFA'][0] = sheets['Respuestas EFA'][0].slice(0, -1);
-    return gloria && ines && ana && ctx.nombresCompatibles_(['juanita'], ['juana']) && !ctx.nombresCompatibles_(['soledad'], ['rodrigo']); })());
+    return gloria && ines && typo && ana && ctx.nombresCompatibles_(['juanita'], ['juana']) && !ctx.nombresCompatibles_(['soledad'], ['rodrigo']); })());
   check('faltan: closing sentence by days left (today / tomorrow / later), date from Config', (() => {
     const hoy = ctx.reloj_().hoy, dd = iso => iso.split('-').reverse().join('-');
     const man = new Date(Date.UTC(+hoy.slice(0, 4), +hoy.slice(5, 7) - 1, +hoy.slice(8, 10) + 1)).toISOString().slice(0, 10);

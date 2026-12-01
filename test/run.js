@@ -338,7 +338,7 @@ delete cacheStore['intentos_11111_interno'];
     resp('Juan', 'Galleogs Martínez', 'jg@otro.cl', 'Soy Mentor/a del programa', ''),               // surname typo, extra surname
     resp('Tomás', 'Díaz Lagos', 'tomas@ejemplo.cl', 'Soy Docente e implemento el Programa', '22222222-2'),
     resp('Ana', 'Rojas', 'ar@otro.cl', '-', '33333333-3'),                                          // no consent: still answered
-    resp('Rosa', 'Castillo', 'rc@otro.cl', 'Soy Mentor/a del programa', '99999999-9'));             // same name, RUT says otherwise
+    resp('Rosa', 'Castillo', 'rc@otro.cl', 'Soy Mentor/a del programa', '12.345.678-5'));            // same name, but the RUT is someone else's (Ana)
   const reloj = { hoy: '2026-11-05', generado: 'x' };
   const d = ctx.cargarDatos_();
   const e = ctx.panel_('22222', d, reloj).programas[0].efa;
@@ -384,8 +384,9 @@ delete cacheStore['intentos_11111_interno'];
     const todos = ctx.pendientesEdi_('22222', { programa: 'ase' }, { contactosEdi: d.contactosEdi.filter(x => x.roles.indexOf('director') >= 0), sdc: [] },
       d.efa.filter(x => x.rbd === '22222'));
     return todos.total === 0 && todos.lideres.length === 0 && todos.docentes.length === 0; })());
-  check('RUT matching: same, another check digit, one digit more or less; different people not', ctx.rutParecido_('123456785', '123456780')
-    && ctx.rutParecido_('17445659K', '174456590K') && ctx.rutParecido_('161221244', '1612212444') && !ctx.rutParecido_('123456785', '123456795')
+  check('RUT matching: same, another check digit, one digit changed, more or less; two digits off not', ctx.rutParecido_('123456785', '123456780')
+    && ctx.rutParecido_('17445659K', '174456590K') && ctx.rutParecido_('161221244', '1612212444') && ctx.rutParecido_('123456785', '123456795')
+    && !ctx.rutParecido_('123456785', '123457795')
     && !ctx.rutParecido_('', '') && ctx.rutNorm_('12.345.678-k') === '12345678K' && ctx.rutNorm_('-') === '');
   check('name words: one typo or swap in long words only', ctx.palabraParecida_('gallegos', 'galleogs') && ctx.palabraParecida_('munoz', 'munos')
     && !ctx.palabraParecida_('ana', 'ani') && !ctx.palabraParecida_('perez', 'gomez') && !ctx.palabraParecida_('soto', 'sota'));
