@@ -763,6 +763,12 @@ function palabraParecida_(a, b) {
 }
 
 const comparten_ = (xs, ys) => xs.some(x => ys.some(y => palabraParecida_(x, y)));
+// Given names (only used to accept a RUT match): similar, one starts with the other ("nicol" / "nicolelizabeth"), or a
+// common start of 4+ letters ("juana" / "juanita")
+function nombresCompatibles_(xs, ys) {
+  const inicio = (a, b) => { let i = 0; while (i < a.length && a[i] === b[i]) i++; return i; };
+  return xs.some(x => ys.some(y => palabraParecida_(x, y) || x.startsWith(y) || y.startsWith(x) || inicio(x, y) >= 4));
+}
 
 // Pure: one school-program → the expected people who don't appear among the responses (with their data, server side
 // only), or null when neither list has the school. pendientesEdi_ turns it into the payload; the reminder emails use it too.
@@ -785,11 +791,15 @@ function faltanEdi_(rbd, p, d, resps) {
     (x.roles || []).forEach(r => { if (per.roles.indexOf(r) < 0) per.roles.push(r); });
     if (x.nivel != null && !per.clases.some(k => k.nivel === x.nivel && k.letra === x.letra)) per.clases.push({ nivel: x.nivel, letra: x.letra });
   };
-  // A RUT joins only if the given names don't contradict it (Mau 17-11-2026: SF had two teachers with different first
-  // names and one RUT; joined, the second one vanished from the list). Email joins as is.
-  const otroNombre = (x, per) => { const dx = palabrasNombre_(x.nombres); return dx.length && per.dados.length && !comparten_(dx, per.dados); };
-  const porDato = (lista, x) => lista.find(per => (x.rut && per.ruts.some(r => rutParecido_(r, x.rut)) && !otroNombre(x, per))
-    || (x.correo && per.correos.indexOf(x.correo) >= 0));
+  // Email first (exact); a RUT joins only if the given names don't contradict it (Mau 17-11-2026: SF had two teachers
+  // with different first names and one RUT; 30-11-2026: SF RUTs shifted one row at a school, and a response credited by
+  // RUT to someone else left the real person pending). Given names are compatible when similar or one starts with the
+  // other ("Juana" / "Juanita").
+  // (a surname typed in the name field, "GALLEGOS", is not a contradiction)
+  const otroNombre = (x, per) => { const dx = palabrasNombre_(x.nombres); return dx.length && per.dados.length && !nombresCompatibles_(dx, per.dados) && !comparten_(dx, per.apell); };
+  const porCorreo = (per, x) => !!(x.correo && per.correos.indexOf(x.correo) >= 0);
+  const porRut = (per, x) => !!(x.rut && per.ruts.some(r => rutParecido_(r, x.rut)) && !otroNombre(x, per));
+  const porDato = (lista, x) => lista.find(per => porCorreo(per, x)) || lista.find(per => porRut(per, x));
   // Name match: a given name and a surname in common; never against a person whose RUT says otherwise; only if unique
   const porNombre = (lista, x) => {
     const dados = palabrasNombre_(x.nombres), apell = palabrasNombre_(x.apellidos);
@@ -813,9 +823,12 @@ function faltanEdi_(rbd, p, d, resps) {
   const LIDER = ['director', 'encargado', 'mentor', 'otros'];
   const esLider = per => per.roles.some(r => LIDER.indexOf(r) >= 0);
   const esperadas = personas.filter(per => esLider(per) || per.clases.length);
+  // A response counts for every record it matches by email or by RUT with a compatible name (one person can be two
+  // records when SF and the SdC spell the name differently); by name only when nothing else matched
   resps.forEach(x => {
-    const per = porDato(personas, { rut: x.run, correo: x.correo }) || porNombre(personas, { nombres: x.nombres, apellidos: x.apellidos, rut: x.run });
-    if (per) per.respondio = true;
+    const r = { rut: x.run, correo: x.correo, nombres: x.nombres, apellidos: x.apellidos };
+    const directas = personas.filter(per => porCorreo(per, r) || porRut(per, r));
+    (directas.length ? directas : [porNombre(personas, r)].filter(Boolean)).forEach(per => { per.respondio = true; });
   });
 
   return { faltan: esperadas.filter(per => !per.respondio), esLider };
@@ -2296,9 +2309,26 @@ function destinosFaltan_(per) {
 
 const claveFaltan_ = (rbd, persona) => normRbd_(rbd) + '|' + normTexto_(persona);
 
-// Every pending person of every treated ASE EDI program whose EFA is open or in its extra week
+// People emailed in an earlier round: rows with Enviado in any other tab named «Correos Faltan …» (Mau renames the
+// previous round's tab, e.g. «Correos Faltan 17-11», before preparing a new one)
+function enviadosAntes_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const out = {};
+  if (!ss.getSheets) return out;
+  ss.getSheets().map(sh => sh.getName()).filter(n => n !== TAB_CORREOS_FALTAN && n.indexOf(TAB_CORREOS_FALTAN + ' ') === 0).forEach(n => {
+    const t = leerTabla_(n);
+    const iR = t.headers.indexOf('RBD'), iP = t.headers.indexOf('Persona'), iS = t.headers.indexOf('Enviado');
+    if (iR < 0 || iP < 0 || iS < 0) return;
+    t.rows.forEach(r => { if (r[iS] !== '' && r[iS] != null) out[claveFaltan_(r[iR], r[iP])] = true; });
+  });
+  return out;
+}
+
+// Every pending person of every treated ASE EDI program whose EFA is open or in its extra week; antes = got an earlier
+// reminder
 function personasFaltan_(d, reloj) {
   const out = {};
+  const antes = enviadosAntes_();
   Object.keys(d.sf).forEach(rbd => {
     const p = d.sf[rbd].programas.ase;
     if (!p || !p.edi || normTexto_(p.modelo) === 'control') return;
@@ -2306,7 +2336,7 @@ function personasFaltan_(d, reloj) {
     const pr = res.programas.find(x => x.programa === 'ase');
     if (!pr || !pr.efa.pendientes) return; // phase open/extra and the lists have the school
     const f = faltanEdi_(rbd, p, d, d.efa.filter(x => x.rbd === rbd && x.programa === 'ase'));
-    f.faltan.forEach(per => { out[claveFaltan_(rbd, nombreEdi_(per))] = { rbd, res, pr, per, lider: f.esLider(per) }; });
+    f.faltan.forEach(per => { const k = claveFaltan_(rbd, nombreEdi_(per)); out[k] = { rbd, res, pr, per, lider: f.esLider(per), antes: !!antes[k] }; });
   });
   return out;
 }
@@ -2349,7 +2379,8 @@ function correoFaltan_(x) {
   const asunto = 'Aún nos falta su respuesta · Encuesta de Fin de Año 2026'; // Mau 17-11-2026
   const saludo = `Hola${nombre ? ', ' + nombre : ''}:`;
   const encabezado = `Programa de Aprendizaje Socioemocional Trabün · ${colegio}`; // small line under the header (Mau 17-11-2026)
-  const p1 = 'Le escribo porque aún no hemos recibido su respuesta a la Encuesta de Fin de Año del programa de Aprendizaje Socioemocional. '
+  // Second round (Mau 01-12-2026): whoever got an earlier reminder (personasFaltan_ → antes) reads «nuevamente»
+  const p1 = `Le escribo ${x.antes ? 'nuevamente ' : ''}porque aún no hemos recibido su respuesta a la Encuesta de Fin de Año del programa de Aprendizaje Socioemocional. `
     + 'Sabemos que son semanas de mucho trabajo, así que de verdad le agradecemos el tiempo.';
   // Wording by days left, counted like the portal's band (Mau 17-11-2026): 0 = closes today, 1 = tomorrow
   const p2 = v.sinCierre ? 'La encuesta sigue abierta y toma unos 20 minutos:'
